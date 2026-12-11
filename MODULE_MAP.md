@@ -4,6 +4,17 @@ Generated from the current .tg source tree for **tigr-quic**.
 
 - Distribution/import identifiers: `packet, varint`
 
+## Capabilities
+
+Install with `daomai install tigr-quic`. Imports: `packet`, `varint`. No external Tigr packages. Verified targets: Windows x64 and Linux x64. See the [consumer example](README.md#import).
+
+| Task | Public API | Source owner |
+| --- | --- | --- |
+| Encode or decode a QUIC variable-length integer | `quic_encode_varint`, `quic_decode_varint`, `varint_len_from_prefix` | `quic_wire/packet/varint.tg` |
+| Build or read a QUIC Initial-style long packet header | `build_long_header`, `parse_long_header` | `quic_wire/packet/headers.tg` |
+
+Supply complete, prevalidated byte buffers. Packet helpers cover the token-bearing Initial-style long header. Transport, TLS and packet protection are outside the package.
+
 ## Source ownership
 
 - `quic_wire/exports/packet.tg`
