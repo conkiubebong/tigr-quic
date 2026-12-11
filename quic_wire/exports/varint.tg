@@ -1,0 +1,2 @@
+# Compatibility entry for the public import varint.
+from quic_wire.packet.varint import VARINT_MAX, quic_decode_varint, quic_encode_varint, varint_len_from_prefix

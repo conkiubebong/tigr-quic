@@ -1,0 +1,120 @@
+# QUIC variable-length integer encoding (RFC 9000 Section 16).
+#
+# Pure Tigr, no Rust/FFI calls. This is a genuinely independent, well-specified
+# slice of the QUIC wire format: it has no dependency on TLS, packet protection,
+# or any connection state, so it can be ported standalone from aioquic's
+# `quic/buffer.py` (which implements the identical bit layout in pure Python).
+#
+# Byte buffers are represented as `list` of `int`, each element constrained to
+# 0..255 — NOT as Tigr's built-in `bytes` type. That type is currently backed
+# by the same string table as `str` and round-trips through lossy UTF-8
+# (see tigr_eval's `Value::Bytes` doc comment and the ed25519/quic builtins'
+# own hex-string workaround for the same reason) — it silently corrupts
+# arbitrary binary data such as QUIC's high-bit-set varint prefixes or
+# encrypted payload bytes. `list[int]` is slower and bulkier, but it is the
+# only currently-safe lossless byte-buffer representation in pure Tigr source.
+#
+# Wire format (first two bits of the first byte select the encoded length):
+#   0b00xxxxxx                                           ->  1 byte,  6-bit value  (0..63)
+#   0b01xxxxxx xxxxxxxx                                  ->  2 bytes, 14-bit value (0..16383)
+#   0b10xxxxxx xxxxxxxx xxxxxxxx xxxxxxxx                ->  4 bytes, 30-bit value
+#   0b11xxxxxx (x7 more bytes)                           ->  8 bytes, 62-bit value
+#
+# Max representable value is 2**62 - 1 = 4611686018427387903.
+#
+# NOTE: this file is a readability split-out for reference only — it is NOT
+# executable standalone yet, for two confirmed reasons:
+#   1. Tigr's local-module `from X import Y` doesn't resolve a bare or
+#      relative module name today (E0210 "no module named ...", or E0290 "a
+#      relative import is not supported yet (planned for G2)" for `from
+#      .varint import ...`), so this can't actually be imported by
+#      packet.tg or anything else yet.
+#   2. `raise`/`try` anywhere in a program that also uses a `list` (an
+#      "owned"/"tracked" value) is rejected outright (E0390, "unwinding
+#      drops are planned for G2"), so the `raise ValueError(...)` calls
+#      below would need to become `assert` instead to actually run — see
+#      `quic_slice.tg`, which is the single file that actually executes
+#      (`tigr run quic_slice.tg`) and uses `assert` for exactly this reason.
+# This file keeps the `raise` form to document the INTENDED Python-shaped
+# API (mirrors aioquic's `Buffer.push_uint_var`, which does raise on an
+# out-of-range value) for whenever G2 lifts both limitations.
+
+# UPDATE (2026-12-02 import hygiene pass): the NOTE above is historical.
+# Both limitations are gone on the current toolchain: packet.tg imports this
+# file, and test_quic.tg runs the RFC 9000 vectors against it (the `raise`
+# form below now compiles alongside `list`). The functions are named
+# quic_encode_varint/quic_decode_varint (not encode_varint/decode_varint)
+# so they do not collide with tigr-binformat's protobuf `encode_varint`
+# when both libraries are imported into one program.
+
+VARINT_MAX = 4611686018427387903
+
+def quic_encode_varint(value):
+    # Encodes `value` as a QUIC varint. Returns a list[int] of 1, 2, 4, or 8
+    # bytes (big-endian, length-prefix bits set per RFC 9000 Section 16),
+    # always using the *minimal* encoding for the value (mirrors aioquic's
+    # `Buffer.push_uint_var`).
+    if value < 0:
+        raise ValueError("quic_encode_varint: value must be non-negative")
+    if value > VARINT_MAX:
+        raise ValueError("quic_encode_varint: value exceeds 2**62 - 1")
+    if value <= 63:
+        return [value]
+    if value <= 16383:
+        b0 = 0x40 | (value >> 8)
+        b1 = value & 0xff
+        return [b0, b1]
+    if value <= 1073741823:
+        b0 = 0x80 | (value >> 24)
+        b1 = (value >> 16) & 0xff
+        b2 = (value >> 8) & 0xff
+        b3 = value & 0xff
+        return [b0, b1, b2, b3]
+    b0 = 0xc0 | (value >> 56)
+    b1 = (value >> 48) & 0xff
+    b2 = (value >> 40) & 0xff
+    b3 = (value >> 32) & 0xff
+    b4 = (value >> 24) & 0xff
+    b5 = (value >> 16) & 0xff
+    b6 = (value >> 8) & 0xff
+    b7 = value & 0xff
+    return [b0, b1, b2, b3, b4, b5, b6, b7]
+
+
+def varint_len_from_prefix(first_byte):
+    # Given just the first byte of an encoded varint, returns the total
+    # encoded length in bytes (1, 2, 4, or 8) without decoding the value.
+    length_tag = first_byte >> 6
+    if length_tag == 0:
+        return 1
+    if length_tag == 1:
+        return 2
+    if length_tag == 2:
+        return 4
+    return 8
+
+
+def quic_decode_varint(buf, offset):
+    # Decodes one QUIC varint from `buf` (a list[int]) starting at `offset`.
+    # Returns [value, new_offset] (Tigr has no tuple-return sugar here, so a
+    # 2-element list stands in for one, mirroring aioquic's `Buffer.pull_uint_var`
+    # which returns a single int and advances an internal cursor instead).
+    first = buf[offset]
+    length_tag = first >> 6
+    if length_tag == 0:
+        return [first & 0x3f, offset + 1]
+    if length_tag == 1:
+        value = ((first & 0x3f) << 8) | buf[offset + 1]
+        return [value, offset + 2]
+    if length_tag == 2:
+        value = ((first & 0x3f) << 24) | (buf[offset + 1] << 16) | (buf[offset + 2] << 8) | buf[offset + 3]
+        return [value, offset + 4]
+    value = (((first & 0x3f) << 56)
+        | (buf[offset + 1] << 48)
+        | (buf[offset + 2] << 40)
+        | (buf[offset + 3] << 32)
+        | (buf[offset + 4] << 24)
+        | (buf[offset + 5] << 16)
+        | (buf[offset + 6] << 8)
+        | buf[offset + 7])
+    return [value, offset + 8]

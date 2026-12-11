@@ -1,0 +1,3 @@
+# Compatibility entry for the public import packet.
+from varint import quic_encode_varint, quic_decode_varint
+from quic_wire.packet.headers import build_long_header, parse_long_header

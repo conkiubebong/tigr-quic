@@ -1,0 +1,139 @@
+# tigr-quic test against the SPLIT modules (varint.tg + packet.tg), added by
+# the 2026-12-02 import hygiene pass. Same checks and same output as the
+# historical single-file quic_slice.tg (whose test functions these are,
+# with encode_varint/decode_varint spelled quic_encode_varint/
+# quic_decode_varint). No TIGR_PATH needed; run from this directory:
+#
+#   tigr run test_quic.tg
+
+from varint import quic_encode_varint, quic_decode_varint
+from packet import build_long_header
+def lists_equal(a, b):
+    if len(a) != len(b):
+        return False
+    i = 0
+    while i < len(a):
+        if a[i] != b[i]:
+            return False
+        i = i + 1
+    return True
+
+
+def check_varint(value, expected_bytes):
+    encoded = quic_encode_varint(value)
+    ok = lists_equal(encoded, expected_bytes)
+    assert ok, "quic_encode_varint mismatch for " + str(value)
+    decoded = quic_decode_varint(expected_bytes, 0)
+    assert decoded[0] == value, "quic_decode_varint value mismatch for " + str(value)
+    assert decoded[1] == len(expected_bytes), "quic_decode_varint consumed-length mismatch for " + str(value)
+
+
+def run_varint_tests():
+    # RFC 9000 Appendix A.1 worked examples, plus the largest value at each
+    # length tier (checking the encoder picks the MINIMAL length, not the
+    # next tier up).
+    v1 = [0x25]
+    check_varint(37, v1)
+    v2 = [0x7b, 0xbd]
+    check_varint(15293, v2)
+    v3 = [0x9d, 0x7f, 0x3e, 0x7d]
+    check_varint(494878333, v3)
+    v4 = [0xc2, 0x19, 0x7c, 0x5e, 0xff, 0x14, 0xe8, 0x8c]
+    check_varint(151288809941952652, v4)
+    v5 = [0x3f]
+    check_varint(63, v5)
+    v6 = [0x7f, 0xff]
+    check_varint(16383, v6)
+    v7 = [0xbf, 0xff, 0xff, 0xff]
+    check_varint(1073741823, v7)
+    print("varint: all RFC 9000 Appendix A.1 vectors + minimal-length boundary values pass")
+
+def parse_and_verify_long_header(buf, expected_version, expected_dcid, expected_scid, expected_token, expected_length, expected_long_packet_type):
+    # Parses a long header out of `buf` and asserts every field against the
+    # expected values in the SAME function, rather than returning a
+    # multi-field record to the caller. This sidesteps two real limitations
+    # hit while writing this slice (see commit notes / final report):
+    #   - a `dict` literal's value type is monomorphic (inferred from the
+    #     literal), so a dict mixing `int` fields and `list[int]` fields in
+    #     one return value fails type-checking (E0305, confirmed).
+    #   - returning a class instance and then reading a `list[int]` field
+    #     back out of it is rejected as a potential double-free (E0407,
+    #     confirmed) by the current ownership checker, and `raise`/`try`
+    #     together with any class instance in the same program is rejected
+    #     outright (E0390, "unwinding drops are planned for G2").
+    # A verify-in-place function has neither problem.
+    first = buf[0]
+    header_form = (first >> 7) & 0x1
+    fixed_bit = (first >> 6) & 0x1
+    long_packet_type = (first >> 4) & 0x3
+    assert header_form == 1, "header_form should be 1 (long header)"
+    assert fixed_bit == 1, "fixed_bit should be 1"
+    assert long_packet_type == expected_long_packet_type, "long_packet_type mismatch"
+    offset = 1
+    version = (buf[offset] << 24) | (buf[offset + 1] << 16) | (buf[offset + 2] << 8) | buf[offset + 3]
+    offset = offset + 4
+    assert version == expected_version, "version round-trip mismatch"
+    dcid_len = buf[offset]
+    offset = offset + 1
+    assert dcid_len == len(expected_dcid), "dcid length round-trip mismatch"
+    i = 0
+    while i < dcid_len:
+        assert buf[offset] == expected_dcid[i], "dcid byte round-trip mismatch"
+        offset = offset + 1
+        i = i + 1
+    scid_len = buf[offset]
+    offset = offset + 1
+    assert scid_len == len(expected_scid), "scid length round-trip mismatch"
+    i = 0
+    while i < scid_len:
+        assert buf[offset] == expected_scid[i], "scid byte round-trip mismatch"
+        offset = offset + 1
+        i = i + 1
+    decoded_token_len = quic_decode_varint(buf, offset)
+    token_len = decoded_token_len[0]
+    offset = decoded_token_len[1]
+    assert token_len == len(expected_token), "token length round-trip mismatch"
+    i = 0
+    while i < token_len:
+        assert buf[offset] == expected_token[i], "token byte round-trip mismatch"
+        offset = offset + 1
+        i = i + 1
+    decoded_length = quic_decode_varint(buf, offset)
+    length_value = decoded_length[0]
+    offset = decoded_length[1]
+    assert length_value == expected_length, "length round-trip mismatch"
+    assert offset == len(buf), "header should consume the whole buffer (no PN/payload appended)"
+    return offset
+
+
+def run_packet_tests():
+    dcid = [0xde, 0xad, 0xbe, 0xef, 0x01, 0x02, 0x03, 0x04]
+    scid = [0xca, 0xfe, 0xba, 0xbe]
+    token: list[int] = []
+    version = 1
+    payload_len = 1200
+    first_byte = 0xc0
+    built = build_long_header(first_byte, version, dcid, scid, token, payload_len)
+    dcid_check = [0xde, 0xad, 0xbe, 0xef, 0x01, 0x02, 0x03, 0x04]
+    scid_check = [0xca, 0xfe, 0xba, 0xbe]
+    token_check: list[int] = []
+    header_len = parse_and_verify_long_header(built, version, dcid_check, scid_check, token_check, payload_len, 0)
+    print("packet: long-header Initial build/parse round-trip passes, header_len=" + str(header_len))
+
+    # A second shape: non-empty token, a different DCID length, and an empty
+    # SCID, to make sure length-prefix handling isn't hard-coded to the first
+    # case's particular lengths.
+    dcid2 = [0x01]
+    scid2: list[int] = []
+    token2 = [0x74, 0x6f, 0x6b, 0x65, 0x6e]
+    built2 = build_long_header(0xc3, 1, dcid2, scid2, token2, 42)
+    dcid2_check = [0x01]
+    scid2_check: list[int] = []
+    token2_check = [0x74, 0x6f, 0x6b, 0x65, 0x6e]
+    header_len2 = parse_and_verify_long_header(built2, 1, dcid2_check, scid2_check, token2_check, 42, 0)
+    print("packet: second shape (non-empty token, 1-byte DCID, empty SCID) round-trip passes, header_len=" + str(header_len2))
+
+
+run_varint_tests()
+run_packet_tests()
+print("ALL CHECKS PASSED")

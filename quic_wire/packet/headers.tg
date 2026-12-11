@@ -1,0 +1,118 @@
+# QUIC long-header packet framing (RFC 9000 Section 17.2). Readability
+# split-out for reference only — see varint.tg's header comment for why this
+# can't actually be imported/composed with it yet (no working local module
+# imports in Tigr today). `quic_slice.tg` is the single file that actually
+# runs (`tigr run quic_slice.tg`); it inlines this same logic alongside
+# varint.tg's, in `assert`-based form, so it executes under the real binary.
+#
+# This covers the header byte, version, length-prefixed DCID/SCID, the
+# Initial-packet-only length-prefixed token, and the varint-encoded Length
+# field. It deliberately stops before the packet number and the protected
+# payload — those need packet-protection keys derived from the TLS 1.3
+# handshake, which is out of scope for this slice (see the port's
+# feasibility notes in the task report).
+#
+# Ported by hand from aioquic's pure-Python `encode_long_header`/
+# `pull_quic_header` in `src/aioquic/quic/packet.py`, which has the identical
+# field layout.
+#
+# UPDATE (2026-12-02 import hygiene pass): the header note above is
+# historical. Local module imports work now, so this file imports varint.tg
+# and is a real, importable module; test_quic.tg runs quic_slice.tg's checks
+# against these split files. The varint functions are spelled
+# quic_encode_varint/quic_decode_varint because tigr-binformat's protobuf
+# `encode_varint` (a different wire format) would otherwise collide when
+# both libraries are imported into one program.
+
+from varint import quic_encode_varint, quic_decode_varint
+
+def build_long_header(first_byte, version, dcid, scid, token, payload_len):
+    out = [first_byte]
+    out.append((version >> 24) & 0xff)
+    out.append((version >> 16) & 0xff)
+    out.append((version >> 8) & 0xff)
+    out.append(version & 0xff)
+    out.append(len(dcid))
+    i = 0
+    while i < len(dcid):
+        out.append(dcid[i])
+        i = i + 1
+    out.append(len(scid))
+    i = 0
+    while i < len(scid):
+        out.append(scid[i])
+        i = i + 1
+    token_len_enc = quic_encode_varint(len(token))
+    i = 0
+    while i < len(token_len_enc):
+        out.append(token_len_enc[i])
+        i = i + 1
+    i = 0
+    while i < len(token):
+        out.append(token[i])
+        i = i + 1
+    length_enc = quic_encode_varint(payload_len)
+    i = 0
+    while i < len(length_enc):
+        out.append(length_enc[i])
+        i = i + 1
+    return out
+
+
+def parse_long_header(buf):
+    # Returns [header_form, fixed_bit, long_packet_type, version, dcid,
+    # scid, token, length, header_len] as a positional list rather than a
+    # dict or class instance. Both of those were tried first and rejected:
+    #   - a dict literal's value type is monomorphic (inferred from the
+    #     literal), so mixing `int` fields and `list[int]` fields in one
+    #     dict fails type-checking (E0305, "unrelated types 'str' and
+    #     'int'" — confirmed against the real binary).
+    #   - returning a class instance and reading a `list[int]` field back
+    #     out of it is rejected as a potential double-free (E0407) by the
+    #     current ownership checker.
+    # A positional list return isn't actually clean either, since a plain
+    # `list` can only hold one element type — this one would need every
+    # field widened to a common type, which doesn't exist here. In
+    # practice `quic_slice.tg` sidesteps the whole problem by parsing and
+    # asserting in the SAME function (`parse_and_verify_long_header`)
+    # instead of returning a multi-field record at all; that is the
+    # approach that actually compiles and runs today.
+    first = buf[0]
+    header_form = (first >> 7) & 0x1
+    fixed_bit = (first >> 6) & 0x1
+    long_packet_type = (first >> 4) & 0x3
+    offset = 1
+    version = (buf[offset] << 24) | (buf[offset + 1] << 16) | (buf[offset + 2] << 8) | buf[offset + 3]
+    offset = offset + 4
+    dcid_len = buf[offset]
+    offset = offset + 1
+    dcid: list[int] = []
+    i = 0
+    while i < dcid_len:
+        dcid.append(buf[offset])
+        offset = offset + 1
+        i = i + 1
+    scid_len = buf[offset]
+    offset = offset + 1
+    scid: list[int] = []
+    i = 0
+    while i < scid_len:
+        scid.append(buf[offset])
+        offset = offset + 1
+        i = i + 1
+    decoded_token_len = quic_decode_varint(buf, offset)
+    token_len = decoded_token_len[0]
+    offset = decoded_token_len[1]
+    token: list[int] = []
+    i = 0
+    while i < token_len:
+        token.append(buf[offset])
+        offset = offset + 1
+        i = i + 1
+    decoded_length = quic_decode_varint(buf, offset)
+    length_value = decoded_length[0]
+    offset = decoded_length[1]
+    # header_form/fixed_bit/long_packet_type/version/length_value/offset are
+    # all `int`; dcid/scid/token are `list[int]` — see the comment above for
+    # why these can't be bundled into one return value today.
+    return [header_form, fixed_bit, long_packet_type, version, length_value, offset]

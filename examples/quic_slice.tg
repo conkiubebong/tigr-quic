@@ -1,0 +1,260 @@
+# Pure-Tigr QUIC wire-format vertical slice, verified against the real `tigr`
+# binary (`tigr run quic_slice.tg`). Ported by hand from aioquic's pure-Python
+# varint logic (`src/aioquic/buffer.py`) and long-header (de)serialization
+# (`src/aioquic/quic/packet.py`), adapted to what Tigr's type/ownership
+# checker actually accepts today (see the many comments below — several
+# "obvious" Python-shaped refactors below were tried first and rejected by
+# the real compiler; each rejection is recorded where it happened).
+#
+# IMPORTANT, and the main reason this is one file instead of several (varint
+# vs. packet framing): Tigr's `from X import Y` only resolves a handful of
+# built-in stdlib module paths right now. A plain local module name
+# (`from varint import encode_varint`) fails with "no module named 'varint'"
+# (E0210), and the relative form (`from .varint import encode_varint`)
+# explicitly errors "a relative import is not supported yet (planned for G2)"
+# (E0290) — both confirmed against the real binary. So a real multi-file QUIC
+# port can't even be split into separate `.tg` modules yet.
+#
+# Scope: QUIC varint encode/decode (RFC 9000 Section 16) and long-header
+# packet framing (RFC 9000 Section 17.2) ONLY — packet number and
+# payload/packet-protection fields are deliberately excluded; those need keys
+# derived from the TLS 1.3 handshake, out of scope for this slice.
+#
+# Byte buffers are list[int] (each element 0..255), not Tigr's `bytes` type —
+# `bytes` is currently backed by the same string table as `str` and
+# round-trips through lossy UTF-8 (confirmed in tigr_eval's `Value::Bytes`
+# doc comment and the ed25519/quic builtins' own hex-string workaround for
+# the same reason), which would silently corrupt arbitrary binary data such
+# as a varint's high-bit-set prefix byte or an encrypted payload.
+
+VARINT_MAX = 4611686018427387903
+
+def encode_varint(value):
+    # NOTE on `assert` instead of `raise ValueError(...)` here: this is a
+    # real, confirmed compiler limitation, not a style choice. The real
+    # binary rejects this whole program with:
+    #   error[E0390]: 'raise'/'try' in a program that also uses owned
+    #   values (a 'tracked' value or a class instance) is not supported yet
+    #   (unwinding drops are planned for G2)
+    # as soon as ANY `raise` appears anywhere in a program that also uses
+    # `list` (confirmed: this fired even with the list usage confined to
+    # totally unrelated functions elsewhere in the file, and even after
+    # removing the one class this file used). STANDARDS.md's "raise
+    # exceptions, never sentinels" rule is currently impossible to honor in
+    # any Tigr program that also needs a `list` — which is effectively any
+    # realistic QUIC code. This is a load-bearing blocker, not a nice-to-have.
+    assert value >= 0, "encode_varint: value must be non-negative"
+    assert value <= VARINT_MAX, "encode_varint: value exceeds 2**62 - 1"
+    if value <= 63:
+        return [value]
+    if value <= 16383:
+        b0 = 0x40 | (value >> 8)
+        b1 = value & 0xff
+        return [b0, b1]
+    if value <= 1073741823:
+        b0 = 0x80 | (value >> 24)
+        b1 = (value >> 16) & 0xff
+        b2 = (value >> 8) & 0xff
+        b3 = value & 0xff
+        return [b0, b1, b2, b3]
+    b0 = 0xc0 | (value >> 56)
+    b1 = (value >> 48) & 0xff
+    b2 = (value >> 40) & 0xff
+    b3 = (value >> 32) & 0xff
+    b4 = (value >> 24) & 0xff
+    b5 = (value >> 16) & 0xff
+    b6 = (value >> 8) & 0xff
+    b7 = value & 0xff
+    return [b0, b1, b2, b3, b4, b5, b6, b7]
+
+
+def decode_varint(buf, offset):
+    first = buf[offset]
+    length_tag = first >> 6
+    if length_tag == 0:
+        return [first & 0x3f, offset + 1]
+    if length_tag == 1:
+        value = ((first & 0x3f) << 8) | buf[offset + 1]
+        return [value, offset + 2]
+    if length_tag == 2:
+        value = ((first & 0x3f) << 24) | (buf[offset + 1] << 16) | (buf[offset + 2] << 8) | buf[offset + 3]
+        return [value, offset + 4]
+    value = (((first & 0x3f) << 56)
+        | (buf[offset + 1] << 48)
+        | (buf[offset + 2] << 40)
+        | (buf[offset + 3] << 32)
+        | (buf[offset + 4] << 24)
+        | (buf[offset + 5] << 16)
+        | (buf[offset + 6] << 8)
+        | buf[offset + 7])
+    return [value, offset + 8]
+
+
+def lists_equal(a, b):
+    if len(a) != len(b):
+        return False
+    i = 0
+    while i < len(a):
+        if a[i] != b[i]:
+            return False
+        i = i + 1
+    return True
+
+
+def check_varint(value, expected_bytes):
+    encoded = encode_varint(value)
+    ok = lists_equal(encoded, expected_bytes)
+    assert ok, "encode_varint mismatch for " + str(value)
+    decoded = decode_varint(expected_bytes, 0)
+    assert decoded[0] == value, "decode_varint value mismatch for " + str(value)
+    assert decoded[1] == len(expected_bytes), "decode_varint consumed-length mismatch for " + str(value)
+
+
+def run_varint_tests():
+    # RFC 9000 Appendix A.1 worked examples, plus the largest value at each
+    # length tier (checking the encoder picks the MINIMAL length, not the
+    # next tier up).
+    v1 = [0x25]
+    check_varint(37, v1)
+    v2 = [0x7b, 0xbd]
+    check_varint(15293, v2)
+    v3 = [0x9d, 0x7f, 0x3e, 0x7d]
+    check_varint(494878333, v3)
+    v4 = [0xc2, 0x19, 0x7c, 0x5e, 0xff, 0x14, 0xe8, 0x8c]
+    check_varint(151288809941952652, v4)
+    v5 = [0x3f]
+    check_varint(63, v5)
+    v6 = [0x7f, 0xff]
+    check_varint(16383, v6)
+    v7 = [0xbf, 0xff, 0xff, 0xff]
+    check_varint(1073741823, v7)
+    print("varint: all RFC 9000 Appendix A.1 vectors + minimal-length boundary values pass")
+
+
+def build_long_header(first_byte, version, dcid, scid, token, payload_len):
+    # Builds a QUIC long-header prefix (RFC 9000 Section 17.2): header byte,
+    # version, length-prefixed DCID/SCID, length-prefixed token
+    # (Initial-packet only, pass an empty list for other long-header types),
+    # and the varint-encoded Length field. Deliberately excludes the packet
+    # number and the protected payload, which need handshake-derived keys.
+    out = [first_byte]
+    out.append((version >> 24) & 0xff)
+    out.append((version >> 16) & 0xff)
+    out.append((version >> 8) & 0xff)
+    out.append(version & 0xff)
+    out.append(len(dcid))
+    i = 0
+    while i < len(dcid):
+        out.append(dcid[i])
+        i = i + 1
+    out.append(len(scid))
+    i = 0
+    while i < len(scid):
+        out.append(scid[i])
+        i = i + 1
+    token_len_enc = encode_varint(len(token))
+    i = 0
+    while i < len(token_len_enc):
+        out.append(token_len_enc[i])
+        i = i + 1
+    i = 0
+    while i < len(token):
+        out.append(token[i])
+        i = i + 1
+    length_enc = encode_varint(payload_len)
+    i = 0
+    while i < len(length_enc):
+        out.append(length_enc[i])
+        i = i + 1
+    return out
+
+
+def parse_and_verify_long_header(buf, expected_version, expected_dcid, expected_scid, expected_token, expected_length, expected_long_packet_type):
+    # Parses a long header out of `buf` and asserts every field against the
+    # expected values in the SAME function, rather than returning a
+    # multi-field record to the caller. This sidesteps two real limitations
+    # hit while writing this slice (see commit notes / final report):
+    #   - a `dict` literal's value type is monomorphic (inferred from the
+    #     literal), so a dict mixing `int` fields and `list[int]` fields in
+    #     one return value fails type-checking (E0305, confirmed).
+    #   - returning a class instance and then reading a `list[int]` field
+    #     back out of it is rejected as a potential double-free (E0407,
+    #     confirmed) by the current ownership checker, and `raise`/`try`
+    #     together with any class instance in the same program is rejected
+    #     outright (E0390, "unwinding drops are planned for G2").
+    # A verify-in-place function has neither problem.
+    first = buf[0]
+    header_form = (first >> 7) & 0x1
+    fixed_bit = (first >> 6) & 0x1
+    long_packet_type = (first >> 4) & 0x3
+    assert header_form == 1, "header_form should be 1 (long header)"
+    assert fixed_bit == 1, "fixed_bit should be 1"
+    assert long_packet_type == expected_long_packet_type, "long_packet_type mismatch"
+    offset = 1
+    version = (buf[offset] << 24) | (buf[offset + 1] << 16) | (buf[offset + 2] << 8) | buf[offset + 3]
+    offset = offset + 4
+    assert version == expected_version, "version round-trip mismatch"
+    dcid_len = buf[offset]
+    offset = offset + 1
+    assert dcid_len == len(expected_dcid), "dcid length round-trip mismatch"
+    i = 0
+    while i < dcid_len:
+        assert buf[offset] == expected_dcid[i], "dcid byte round-trip mismatch"
+        offset = offset + 1
+        i = i + 1
+    scid_len = buf[offset]
+    offset = offset + 1
+    assert scid_len == len(expected_scid), "scid length round-trip mismatch"
+    i = 0
+    while i < scid_len:
+        assert buf[offset] == expected_scid[i], "scid byte round-trip mismatch"
+        offset = offset + 1
+        i = i + 1
+    decoded_token_len = decode_varint(buf, offset)
+    token_len = decoded_token_len[0]
+    offset = decoded_token_len[1]
+    assert token_len == len(expected_token), "token length round-trip mismatch"
+    i = 0
+    while i < token_len:
+        assert buf[offset] == expected_token[i], "token byte round-trip mismatch"
+        offset = offset + 1
+        i = i + 1
+    decoded_length = decode_varint(buf, offset)
+    length_value = decoded_length[0]
+    offset = decoded_length[1]
+    assert length_value == expected_length, "length round-trip mismatch"
+    assert offset == len(buf), "header should consume the whole buffer (no PN/payload appended)"
+    return offset
+
+
+def run_packet_tests():
+    dcid = [0xde, 0xad, 0xbe, 0xef, 0x01, 0x02, 0x03, 0x04]
+    scid = [0xca, 0xfe, 0xba, 0xbe]
+    token: list[int] = []
+    version = 1
+    payload_len = 1200
+    first_byte = 0xc0
+    built = build_long_header(first_byte, version, dcid, scid, token, payload_len)
+    dcid_check = [0xde, 0xad, 0xbe, 0xef, 0x01, 0x02, 0x03, 0x04]
+    scid_check = [0xca, 0xfe, 0xba, 0xbe]
+    token_check: list[int] = []
+    header_len = parse_and_verify_long_header(built, version, dcid_check, scid_check, token_check, payload_len, 0)
+    print("packet: long-header Initial build/parse round-trip passes, header_len=" + str(header_len))
+
+    # A second shape: non-empty token, a different DCID length, and an empty
+    # SCID, to make sure length-prefix handling isn't hard-coded to the first
+    # case's particular lengths.
+    dcid2 = [0x01]
+    scid2: list[int] = []
+    token2 = [0x74, 0x6f, 0x6b, 0x65, 0x6e]
+    built2 = build_long_header(0xc3, 1, dcid2, scid2, token2, 42)
+    dcid2_check = [0x01]
+    scid2_check: list[int] = []
+    token2_check = [0x74, 0x6f, 0x6b, 0x65, 0x6e]
+    header_len2 = parse_and_verify_long_header(built2, 1, dcid2_check, scid2_check, token2_check, 42, 0)
+    print("packet: second shape (non-empty token, 1-byte DCID, empty SCID) round-trip passes, header_len=" + str(header_len2))
+
+
+run_varint_tests()
+run_packet_tests()
+print("ALL CHECKS PASSED")

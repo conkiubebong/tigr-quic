@@ -1,0 +1,21 @@
+{
+  "name": "tigr-quic",
+  "description": "Encode QUIC variable integers and construct packet headers.",
+  "latest": "v0.2.1",
+  "versions": {
+    "v0.2.1": {
+      "url": "https://github.com/conkiubebong/tigr-quic/releases/download/v0.2.1/tigr-quic-v0.2.1.zip",
+      "sha256": "dc89c1f7e318a72365aa6863eb65151cac7f67be679effb846642747a22edaea",
+      "date": "2026-12-11",
+      "dependencies": {}
+    }
+  },
+  "imports": [
+    "packet",
+    "varint"
+  ],
+  "verified_targets": [
+    "windows-x64",
+    "linux-x64"
+  ]
+}
