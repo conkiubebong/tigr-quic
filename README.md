@@ -37,7 +37,7 @@ assert decoded[0] == 15293 and decoded[1] == 2
 
 The `tigr-quic` distribution exposes `packet` and `varint` with no external module dependencies.
 
-The source tree keeps public entry files in `quic_wire/exports/`. The release ZIP exposes the names listed above directly.
+Public entry files are at the repository root, matching the layout of the release ZIP.
 
 The standalone protocol example is in `examples/quic_slice.tg`.
 
@@ -46,7 +46,7 @@ The standalone protocol example is in `examples/quic_slice.tg`.
 From this repository, check out any dependency repos beside it and run the release-profile test.
 
 ```sh
-daomai build tests/test_quic.tg --path . --path quic_wire/exports --release -o module-test
+daomai build tests/test_quic.tg --path . --release -o module-test
 ./module-test
 ```
 

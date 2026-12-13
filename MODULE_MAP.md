@@ -17,8 +17,8 @@ Supply complete, prevalidated byte buffers. Packet helpers cover the token-beari
 
 ## Source ownership
 
-- `quic_wire/exports/packet.tg`
-- `quic_wire/exports/varint.tg`
+- `packet.tg`
+- `varint.tg`
 - `quic_wire/packet/headers.tg`
 - `quic_wire/packet/varint.tg`
 
@@ -32,7 +32,7 @@ Supply complete, prevalidated byte buffers. Packet helpers cover the token-beari
 
 ## Dependencies
 
-- `quic_wire/exports/packet.tg` → `quic_wire.packet.headers`
-- `quic_wire/exports/packet.tg` → `varint`
-- `quic_wire/exports/varint.tg` → `quic_wire.packet.varint`
+- `packet.tg` → `quic_wire.packet.headers`
+- `packet.tg` → `varint`
+- `varint.tg` → `quic_wire.packet.varint`
 - `quic_wire/packet/headers.tg` → `varint`
