@@ -1,9 +1,9 @@
 # QUIC long-header packet framing (RFC 9000 Section 17.2). Readability
-# split-out for reference only — see varint.tg's header comment for why this
+# split-out for reference only — see _varint.tg's header comment for why this
 # can't actually be imported/composed with it yet (no working local module
 # imports in Tigr today). `quic_slice.tg` is the single file that actually
 # runs (`tigr run quic_slice.tg`); it inlines this same logic alongside
-# varint.tg's, in `assert`-based form, so it executes under the real binary.
+# _varint.tg's, in `assert`-based form, so it executes under the real binary.
 #
 # This covers the header byte, version, length-prefixed DCID/SCID, the
 # Initial-packet-only length-prefixed token, and the varint-encoded Length
@@ -17,14 +17,14 @@
 # field layout.
 #
 # UPDATE (2026-12-02 import hygiene pass): the header note above is
-# historical. Local module imports work now, so this file imports varint.tg
+# historical. Local module imports work now, so this file imports _varint.tg
 # and is a real, importable module; test_quic.tg runs quic_slice.tg's checks
 # against these split files. The varint functions are spelled
 # quic_encode_varint/quic_decode_varint because tigr-binformat's protobuf
 # `encode_varint` (a different wire format) would otherwise collide when
 # both libraries are imported into one program.
 
-from varint import quic_encode_varint, quic_decode_varint
+from tigr_quic._varint import quic_encode_varint, quic_decode_varint
 
 def build_long_header(first_byte, version, dcid, scid, token, payload_len):
     out = [first_byte]

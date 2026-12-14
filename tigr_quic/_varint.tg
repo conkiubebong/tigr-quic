@@ -40,7 +40,7 @@
 # out-of-range value) for whenever G2 lifts both limitations.
 
 # UPDATE (2026-12-02 import hygiene pass): the NOTE above is historical.
-# Both limitations are gone on the current toolchain: packet.tg imports this
+# Both limitations are gone on the current toolchain: the public imports load this
 # file, and test_quic.tg runs the RFC 9000 vectors against it (the `raise`
 # form below now compiles alongside `list`). The functions are named
 # quic_encode_varint/quic_decode_varint (not encode_varint/decode_varint)
