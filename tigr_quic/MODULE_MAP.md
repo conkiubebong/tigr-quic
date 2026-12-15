@@ -1,8 +1,8 @@
 # Module map
 
-**tigr-quic**: QUIC variable-length integers and Initial-style long packet headers.
+**tigr_quic**: QUIC variable-length integers and Initial-style long packet headers.
 
-- Distribution: `tigr-quic`. Import names: `tigr_quic`, `packet`, `varint`.
+- Distribution: `tigr_quic`. Import names: `tigr_quic`, `packet`, `varint`.
 - Dependencies: none.
 
 ## Capabilities

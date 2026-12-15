@@ -1,4 +1,4 @@
-# tigr-quic documentation
+# tigr_quic documentation
 
 Two pieces of the QUIC wire format, written in pure Tigr: variable-length integers (RFC 9000 Section 16) and an Initial-style long packet header (RFC 9000 Section 17.2).
 

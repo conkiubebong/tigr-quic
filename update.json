@@ -1,5 +1,5 @@
 {
-  "name": "tigr-quic",
+  "name": "tigr_quic",
   "description": "Encode QUIC variable integers and construct packet headers.",
   "latest": "v0.2.1",
   "versions": {
@@ -11,6 +11,7 @@
     }
   },
   "imports": [
+    "tigr_quic",
     "packet",
     "varint"
   ],

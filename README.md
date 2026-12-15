@@ -1,14 +1,14 @@
-# tigr-quic
+# tigr_quic
 
 QUIC variable-length integers and Initial-style long packet headers for Tigr. No dependencies. No connection handling, TLS or packet protection. Verified targets: Windows x64 and Linux x64.
 
 ## Install
 
 ```sh
-daomai install tigr-quic
+daomai install tigr_quic
 ```
 
-You can also pass the ZIP URL from the [latest release](https://github.com/conkiubebong/tigr-quic/releases/latest) to `daomai install`.
+You can also pass the ZIP URL from the [latest release](https://github.com/conkiubebong/tigr_quic/releases/latest) to `daomai install`.
 
 ## Quick start
 

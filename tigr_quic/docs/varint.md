@@ -20,7 +20,7 @@ The two high bits of the first byte select the encoded length. The rest is the v
 | `quic_decode_varint(buf, offset)` | `[value, next_offset]`; offsets count bytes |
 | `varint_len_from_prefix(first_byte)` | 1, 2, 4 or 8, from the first byte alone |
 
-The names start with `quic_` so they do not collide with the protobuf `encode_varint` of tigr-binformat.
+The names start with `quic_` so they do not collide with the protobuf `encode_varint` of tigr_binformat.
 
 ## Example
 
