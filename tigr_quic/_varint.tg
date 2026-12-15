@@ -44,7 +44,7 @@
 # file, and test_quic.tg runs the RFC 9000 vectors against it (the `raise`
 # form below now compiles alongside `list`). The functions are named
 # quic_encode_varint/quic_decode_varint (not encode_varint/decode_varint)
-# so they do not collide with tigr-binformat's protobuf `encode_varint`
+# so they do not collide with tigr_binformat's protobuf `encode_varint`
 # when both libraries are imported into one program.
 
 VARINT_MAX = 4611686018427387903

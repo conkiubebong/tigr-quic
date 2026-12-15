@@ -1,4 +1,4 @@
-# tigr-quic test against the SPLIT modules (varint.tg + packet.tg), added by
+# tigr_quic test against the SPLIT modules (varint.tg + packet.tg), added by
 # the 2026-12-02 import hygiene pass. Same checks and same output as the
 # historical single-file quic_slice.tg (whose test functions these are,
 # with encode_varint/decode_varint spelled quic_encode_varint/

@@ -1,6 +1,10 @@
 {
   "name": "tigr_quic",
   "description": "Encode QUIC variable integers and construct packet headers.",
+  "summary": "QUIC variable-length integers and Initial-style long packet headers; no connection handling, TLS or packet protection.",
+  "domain": "networking",
+  "use_when": "Use it to encode QUIC varints or build packet headers; it is not a working QUIC client or server.",
+  "keywords": ["quic", "varint", "packet header", "rfc 9000", "udp", "http3", "initial packet"],
   "latest": "v0.3.0",
   "versions": {
     "v0.2.1": {

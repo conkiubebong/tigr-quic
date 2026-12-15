@@ -20,7 +20,7 @@
 # historical. Local module imports work now, so this file imports _varint.tg
 # and is a real, importable module; test_quic.tg runs quic_slice.tg's checks
 # against these split files. The varint functions are spelled
-# quic_encode_varint/quic_decode_varint because tigr-binformat's protobuf
+# quic_encode_varint/quic_decode_varint because tigr_binformat's protobuf
 # `encode_varint` (a different wire format) would otherwise collide when
 # both libraries are imported into one program.
 
