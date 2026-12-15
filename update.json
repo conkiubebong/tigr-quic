@@ -4,8 +4,16 @@
   "summary": "QUIC variable-length integers and Initial-style long packet headers; no connection handling, TLS or packet protection.",
   "domain": "networking",
   "use_when": "Use it to encode QUIC varints or build packet headers; it is not a working QUIC client or server.",
-  "keywords": ["quic", "varint", "packet header", "rfc 9000", "udp", "http3", "initial packet"],
-  "latest": "v0.3.0",
+  "keywords": [
+    "quic",
+    "varint",
+    "packet header",
+    "rfc 9000",
+    "udp",
+    "http3",
+    "initial packet"
+  ],
+  "latest": "v0.3.1",
   "versions": {
     "v0.2.1": {
       "url": "https://github.com/conkiubebong/tigr-quic/releases/download/v0.2.1/tigr-quic-v0.2.1.zip",
@@ -16,6 +24,12 @@
     "v0.3.0": {
       "url": "https://github.com/conkiubebong/tigr_quic/releases/download/v0.3.0/tigr_quic-v0.3.0.zip",
       "sha256": "eb8f0cf6378d25ae99a3191262e586c613404d784ff76f6ff86a8e9192385816",
+      "date": "2026-12-15",
+      "dependencies": {}
+    },
+    "v0.3.1": {
+      "url": "https://github.com/conkiubebong/tigr_quic/releases/download/v0.3.1/tigr_quic-v0.3.1.zip",
+      "sha256": "34c9f49857a6a211985690f7544c5239e7f00c9acfbdf34e22474bfda289553f",
       "date": "2026-12-15",
       "dependencies": {}
     }
